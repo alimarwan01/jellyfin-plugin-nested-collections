@@ -1,0 +1,11 @@
+{
+  "guid": "6f4b7d0d-8294-4f1c-912e-f255936f9631",
+  "name": "Nested Collections",
+  "description": "Nest Jellyfin collections and keep the main Collections library at the top level.",
+  "category": "General",
+  "version": "1.0.0.0",
+  "targetAbi": "12.4.0.0",
+  "status": "Active",
+  "autoUpdate": false,
+  "assemblies": ["Jellyfin.Plugin.NestedCollections.dll"]
+}

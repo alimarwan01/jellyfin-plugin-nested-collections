@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html>
+<head><title>Nested Collections</title></head>
+<body>
+    <div id="nestedCollectionsPage" data-role="page"
+         class="page type-interior pluginConfigurationPage"
+         data-require="emby-input,emby-select,emby-button">
+        <div data-role="content">
+            <div class="content-primary">
+                <h1>Nested Collections</h1>
+                <p>Choose the parent collection you want to organize.</p>
+                <p class="nested-status" role="status" aria-live="polite"></p>
+                <fieldset class="nested-controls" disabled>
+                    <div class="selectContainer">
+                        <select class="nested-parent" is="emby-select" label="Parent collection"></select>
+                    </div>
+                    <h2>Nested collections</h2>
+                    <p class="nested-empty">This collection has no nested collections.</p>
+                    <ul class="nested-children"></ul>
+                    <form class="nested-link">
+                        <div class="selectContainer">
+                            <select class="nested-child" is="emby-select" label="Collection to link" required></select>
+                        </div>
+                        <button is="emby-button" class="raised" type="submit">Link collection</button>
+                    </form>
+                    <form class="nested-create">
+                        <h2>Create a named group</h2>
+                        <p>Groups open as collections in the Jellyfin apps. Use Jellyfin's Add to collection menu to fill them.</p>
+                        <div class="inputContainer">
+                            <input class="nested-name" is="emby-input" label="Group name" maxlength="100" required />
+                        </div>
+                        <button is="emby-button" class="raised" type="submit">Create group</button>
+                    </form>
+                </fieldset>
+            </div>
+        </div>
+        <script>
+            (() => {
+                const page = document.getElementById('nestedCollectionsPage');
+                const controls = page.querySelector('.nested-controls');
+                const parent = page.querySelector('.nested-parent');
+                const child = page.querySelector('.nested-child');
+                const children = page.querySelector('.nested-children');
+                const empty = page.querySelector('.nested-empty');
+                const name = page.querySelector('.nested-name');
+                const status = page.querySelector('.nested-status');
+                let collections = [];
+                let busy = false;
+
+                function request(type, path, body, expectsJson) {
+                    return ApiClient.ajax({
+                        type,
+                        url: ApiClient.getUrl('NestedCollections' + path),
+                        ...(body && { contentType: 'application/json', data: JSON.stringify(body) }),
+                        ...(expectsJson && { dataType: 'json' })
+                    });
+                }
+
+                function renderChildren() {
+                    const current = collections.find(collection => collection.Id === parent.value);
+                    const linkedIds = new Set(current?.ChildIds ?? []);
+                    const linked = collections.filter(collection => linkedIds.has(collection.Id));
+
+                    children.replaceChildren(...linked.map(collection => {
+                        const listItem = document.createElement('li');
+                        const label = document.createElement('span');
+                        label.textContent = collection.Name + ' ';
+                        const unlink = document.createElement('button', { is: 'emby-button' });
+                        unlink.className = 'raised';
+                        unlink.type = 'button';
+                        unlink.textContent = 'Unlink';
+                        unlink.setAttribute('aria-label', 'Unlink ' + collection.Name);
+                        unlink.addEventListener('click', () => run(async () => {
+                            await request('DELETE', '/' + current.Id + '/Children/' + collection.Id);
+                            return 'Collection unlinked.';
+                        }));
+                        listItem.append(label, unlink);
+                        return listItem;
+                    }));
+                    empty.hidden = linked.length > 0;
+
+                    const available = collections.filter(collection =>
+                        collection.Id !== parent.value && !linkedIds.has(collection.Id));
+                    child.replaceChildren(new Option('Choose a collection', ''), ...available.map(collection =>
+                        new Option(collection.Name, collection.Id)));
+                    child.disabled = available.length === 0;
+                    page.querySelector('.nested-link button').disabled = child.disabled;
+                }
+
+                async function load() {
+                    const selected = parent.value;
+                    collections = await request('GET', '', null, true);
+                    parent.replaceChildren(...collections.map(collection => new Option(collection.Name, collection.Id)));
+                    if (collections.some(collection => collection.Id === selected)) {
+                        parent.value = selected;
+                    }
+                    renderChildren();
+                }
+
+                async function run(action) {
+                    if (busy) {
+                        return;
+                    }
+                    busy = true;
+                    controls.disabled = true;
+                    status.textContent = 'Loading…';
+                    try {
+                        const message = action ? await action() : '';
+                        await load();
+                        status.textContent = collections.length
+                            ? message
+                            : 'Create a collection in Jellyfin, then reopen this page.';
+                    } catch (response) {
+                        const detail = typeof response.text === 'function' ? await response.text().catch(() => '') : '';
+                        status.textContent = response.status === 409
+                            ? detail || 'This collection link conflicts with an existing group or would create a loop.'
+                            : 'Could not complete the request. Reopen the page to check the current collection links.';
+                    } finally {
+                        busy = false;
+                        controls.disabled = collections.length === 0;
+                    }
+                }
+
+                page.addEventListener('pageshow', () => run());
+                parent.addEventListener('change', renderChildren);
+                page.querySelector('.nested-link').addEventListener('submit', event => {
+                    event.preventDefault();
+                    const parentId = parent.value;
+                    const childId = child.value;
+                    run(async () => {
+                        await request('PUT', '/' + parentId + '/Children/' + childId);
+                        return 'Collection linked.';
+                    });
+                });
+                page.querySelector('.nested-create').addEventListener('submit', event => {
+                    event.preventDefault();
+                    const parentId = parent.value;
+                    run(async () => {
+                        await request('POST', '/' + parentId + '/Groups', { Name: name.value }, true);
+                        name.value = '';
+                        return 'Group created. Use Add to collection to add titles to it.';
+                    });
+                });
+            })();
+        </script>
+    </div>
+</body>
+</html>

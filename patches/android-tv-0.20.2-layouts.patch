@@ -1,0 +1,79 @@
+diff --git a/app/src/main/java/org/jellyfin/androidtv/ui/browsing/CollectionFragment.kt b/app/src/main/java/org/jellyfin/androidtv/ui/browsing/CollectionFragment.kt
+index e71ef45..2f29776 100644
+--- a/app/src/main/java/org/jellyfin/androidtv/ui/browsing/CollectionFragment.kt
++++ b/app/src/main/java/org/jellyfin/androidtv/ui/browsing/CollectionFragment.kt
+@@ -1,11 +1,74 @@
+ package org.jellyfin.androidtv.ui.browsing
+ 
++import android.os.Bundle
++import android.view.View
++import androidx.leanback.widget.HeaderItem
++import androidx.leanback.widget.ListRow
++import androidx.leanback.widget.Row
++import androidx.lifecycle.lifecycleScope
++import kotlinx.coroutines.launch
++import kotlinx.serialization.SerialName
++import kotlinx.serialization.Serializable
+ import org.jellyfin.androidtv.R
+ import org.jellyfin.androidtv.data.repository.ItemRepository
++import org.jellyfin.androidtv.ui.itemhandling.ItemRowAdapter
++import org.jellyfin.androidtv.ui.presentation.CardPresenter
++import org.jellyfin.androidtv.ui.presentation.MutableObjectAdapter
++import org.jellyfin.androidtv.ui.presentation.PositionableListRowPresenter
++import org.jellyfin.sdk.api.client.ApiClient
++import org.jellyfin.sdk.api.client.exception.ApiClientException
++import org.jellyfin.sdk.model.api.BaseItemDto
+ import org.jellyfin.sdk.model.api.BaseItemKind
+ import org.jellyfin.sdk.model.api.request.GetItemsRequest
++import org.koin.android.ext.android.inject
++import timber.log.Timber
+ 
+ class CollectionFragment : EnhancedBrowseFragment() {
++	private val apiClient by inject<ApiClient>()
++
++	override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
++		super.onViewCreated(view, savedInstanceState)
++		viewLifecycleOwner.lifecycleScope.launch {
++			val layout = try {
++				apiClient.request(pathTemplate = "/NestedCollections/${mFolder.id}/Layout")
++					.createContent<List<CollectionLayoutRow>>()
++			} catch (error: ApiClientException) {
++				Timber.d(error, "No custom collection layout available")
++				null
++			}
++			if (layout == null) loadRows(mRows) else showLayout(layout)
++		}
++	}
++
++	private fun showLayout(layout: List<CollectionLayoutRow>) {
++		val rowsAdapter = MutableObjectAdapter<Row>(PositionableListRowPresenter())
++		val cardPresenter = CardPresenter(false, 140)
++		for (definition in layout) {
++			val defaultTitle = when (definition.kind) {
++				"Collections" -> R.string.lbl_collections
++				"Movies" -> R.string.lbl_movies
++				"Series" -> R.string.lbl_tv_series
++				else -> R.string.lbl_other
++			}
++			val title = definition.title ?: getString(defaultTitle)
++			val adapter = ItemRowAdapter(requireContext(), definition.items, cardPresenter, rowsAdapter, true)
++			val row = ListRow(HeaderItem(title), adapter)
++			rowsAdapter.add(row)
++			adapter.setRow(row)
++			adapter.Retrieve()
++		}
++		mRowsAdapter = rowsAdapter
++		mCardPresenter = cardPresenter
++		mRowsFragment.adapter = rowsAdapter
++	}
++
++	@Serializable
++	private data class CollectionLayoutRow(
++		@SerialName("Kind") val kind: String,
++		@SerialName("Title") val title: String? = null,
++		@SerialName("Items") val items: List<BaseItemDto>,
++	)
++
+ 	override fun setupQueries(rowLoader: RowLoader) {
+ 		val movies = GetItemsRequest(
+ 			fields = ItemRepository.itemFields,

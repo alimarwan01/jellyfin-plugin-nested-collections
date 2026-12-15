@@ -37,6 +37,7 @@ public sealed class ServiceRegistrator : IPluginServiceRegistrator
     public void RegisterServices(IServiceCollection services, MediaBrowser.Controller.IServerApplicationHost applicationHost)
     {
         services.AddSingleton<CollectionHierarchy>();
+        services.AddSingleton<CollectionLayouts>();
         services.AddScoped<CollectionsLibraryFilter>();
         services.Configure<MvcOptions>(options =>
             options.Filters.Add(new ServiceFilterAttribute(typeof(CollectionsLibraryFilter)) { Order = 100 }));

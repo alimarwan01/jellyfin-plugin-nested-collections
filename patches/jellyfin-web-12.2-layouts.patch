@@ -1,0 +1,96 @@
+diff --git a/src/apps/legacy/controllers/itemDetails/index.js b/src/apps/legacy/controllers/itemDetails/index.js
+index 89ca5d7f01dcecfa6371175cb6d3fcbf64cbe438..92bdcfeb243df5d4dbf2ffe3dd10ba61b588e159 100755
+--- a/src/apps/legacy/controllers/itemDetails/index.js
++++ b/src/apps/legacy/controllers/itemDetails/index.js
+@@ -1384,8 +1384,15 @@ function renderChildren(page, item) {
+         query.SortBy = 'PremiereDate,ProductionYear,SortName';
+     }
+ 
+-    promise = promise || apiClient.getItems(apiClient.getCurrentUserId(), query);
+-    promise.then(function (result) {
++    const collectionLayout = item.Type === 'BoxSet' ?
++        apiClient.ajax({
++            type: 'GET',
++            url: apiClient.getUrl(`NestedCollections/${item.Id}/Layout`),
++            dataType: 'json'
++        }).catch(() => null) :
++        null;
++    promise = promise || apiClient.getItems(userId, query);
++    Promise.all([promise, collectionLayout]).then(function ([result, layout]) {
+         let html = '';
+         let scrollX = false;
+         let isList = false;
+@@ -1511,7 +1518,7 @@ function renderChildren(page, item) {
+                 name: globalize.translate('Collections'),
+                 type: 'BoxSet'
+             }];
+-            renderCollectionItems(page, item, collectionItemTypes, result.Items);
++            renderCollectionItems(page, item, collectionItemTypes, result.Items, layout);
+         }
+     });
+ 
+@@ -1694,11 +1701,30 @@ function canPlaySomeItemInCollection(items) {
+     return false;
+ }
+ 
+-function renderCollectionItems(page, parentItem, types, items) {
++function renderCollectionItems(page, parentItem, types, items, layout) {
+     page.querySelector('.collectionItems').classList.remove('hide');
+     page.querySelector('.collectionItems').innerHTML = '';
+ 
+-    if (!items.length) {
++    if (Array.isArray(layout)) {
++        const typeByKind = {
++            Collections: types.find(type => type.type === 'BoxSet'),
++            Movies: types.find(type => type.type === 'Movie'),
++            Series: types.find(type => type.type === 'Series'),
++            Other: { name: globalize.translate('HeaderOtherItems') }
++        };
++
++        for (const row of layout) {
++            const type = typeByKind[row.Kind];
++            const heading = row.Title || type?.name;
++            if (heading && row.Items?.length) {
++                renderCollectionItemType(page, parentItem, {
++                    ...type,
++                    name: heading,
++                    custom: row.Kind === 'Custom'
++                }, row.Items);
++            }
++        }
++    } else if (!items.length) {
+         renderCollectionItemType(page, parentItem, {
+             name: globalize.translate('Items')
+         }, items);
+@@ -1748,22 +1774,26 @@ function renderCollectionItemType(page, parentItem, type, items) {
+     html += '<div class="verticalSection">';
+     html += '<div class="sectionTitleContainer sectionTitleContainer-cards padded-left">';
+     html += '<h2 class="sectionTitle sectionTitle-cards">';
+-    html += '<span>' + type.name + '</span>';
++    html += '<span>' + escapeHtml(type.name) + '</span>';
+     html += '</h2>';
+     html += '</div>';
+-    html += '<div is="emby-itemscontainer" class="itemsContainer collectionItemsContainer vertical-wrap padded-left padded-right">';
+-    const shape = type.type == 'MusicAlbum' ? getSquareShape(false) : getPortraitShape(false);
++    const rowClass = type.custom ? 'scrollX smoothScrollX' : 'vertical-wrap';
++    html += `<div is="emby-itemscontainer" class="itemsContainer collectionItemsContainer ${rowClass} padded-left padded-right">`;
++    let shape = type.type === 'MusicAlbum' ? getSquareShape(false) : getPortraitShape(false);
++    if (type.custom) {
++        shape = 'overflowPortrait';
++    }
+     html += cardBuilder.getCardsHtml({
+         items: items,
+         shape: shape,
+         showTitle: true,
+-        showYear: type.mediaType === 'Video' || type.type === 'Series' || type.type === 'Movie',
++        showYear: type.custom || type.mediaType === 'Video' || type.type === 'Series' || type.type === 'Movie',
+         centerText: true,
+         lazy: true,
+         showDetailsMenu: true,
+         overlayMoreButton: true,
+         showAddToCollection: false,
+-        showRemoveFromCollection: true,
++        showRemoveFromCollection: !type.custom,
+         collectionId: parentItem.Id
+     });
+     html += '</div>';

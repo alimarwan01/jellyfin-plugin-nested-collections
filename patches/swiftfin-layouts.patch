@@ -1,0 +1,72 @@
+diff --git a/Shared/Views/ItemContentGroupView/ItemContentGroupProvider.swift b/Shared/Views/ItemContentGroupView/ItemContentGroupProvider.swift
+index ded23ed..7654ef9 100644
+--- a/Shared/Views/ItemContentGroupView/ItemContentGroupProvider.swift
++++ b/Shared/Views/ItemContentGroupView/ItemContentGroupProvider.swift
+@@ -199,16 +199,35 @@ final class ItemContentGroupProvider: ViewModel, ContentGroupProvider {
+                 )
+             }
+ 
+-        case .boxSet, .person, .musicArtist:
++        case .boxSet:
++            if let rows = try? await send(
++                Request<[CollectionLayoutRow]>(path: "/NestedCollections/\(itemID)/Layout")
++            ).value {
++                rows.enumerated().map { offset, row in
++                    let identity = "collection-layout-\(offset)"
++                    return PosterGroup(
++                        id: identity,
++                        library: StaticMediaLibrary(title: row.displayTitle, id: identity, elements: row.items),
++                        environment: .init(isHeaderButtonEnabled: false)
++                    )
++                }
++            } else {
++                try await ItemTypeContentGroupProvider(
++                    itemTypes: BaseItemKind.supportedCases.appending(.season).appending(.episode).appending(.person).appending(.tvChannel),
++                    parent: item
++                )
++                .makeGroups(environment: .orderedFolder)
++            }
++
++        case .person, .musicArtist:
+             try await ItemTypeContentGroupProvider(
+                 itemTypes: BaseItemKind.supportedCases
+-                    .appending(.season, if: item.type == .boxSet)
+                     .appending(.episode)
+                     .appending(.person)
+                     .appending(.tvChannel),
+                 parent: item
+             )
+-            .makeGroups(environment: item.type == .boxSet ? .orderedFolder : .default)
++            .makeGroups(environment: .default)
+ 
+         case .series:
+             try await ItemTypeContentGroupProvider(
+@@ -345,6 +364,28 @@ final class ItemContentGroupProvider: ViewModel, ContentGroupProvider {
+         playbackIntent = intent
+     }
+ 
++    private struct CollectionLayoutRow: Decodable, Sendable {
++        let kind: String
++        let title: String?
++        let items: [BaseItemDto]
++
++        enum CodingKeys: String, CodingKey {
++            case kind = "Kind"
++            case title = "Title"
++            case items = "Items"
++        }
++
++        var displayTitle: String {
++            if let title { return title }
++            return switch kind {
++            case "Movies": L10n.movies
++            case "Series": L10n.series
++            case "Collections": L10n.collections
++            default: L10n.other
++            }
++        }
++    }
++
+     private func resolvePlaybackIntent(
+         for item: BaseItemDto,
+         userSession: UserSession

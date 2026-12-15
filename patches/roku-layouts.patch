@@ -1,0 +1,139 @@
+diff --git a/components/Libraries/CollectionRowsScene.bs b/components/Libraries/CollectionRowsScene.bs
+new file mode 100644
+index 0000000..01b878d
+--- /dev/null
++++ b/components/Libraries/CollectionRowsScene.bs
+@@ -0,0 +1,41 @@
++sub init()
++    m.rows = m.top.findNode("collectionRows")
++    m.rows.observeFieldScoped("rowItemSelected", "selectItem")
++end sub
++
++sub showRows()
++    m.rows.content = m.top.layout
++end sub
++
++sub onScreenShown()
++    m.rows.setFocus(true)
++    m.top.lastFocus = m.rows
++end sub
++
++sub redrawItems()
++end sub
++
++sub selectItem()
++    selection = m.rows.rowItemSelected
++    m.top.selectedItem = itemAt(selection)
++end sub
++
++function getItemFocused() as dynamic
++    return itemAt(m.rows.rowItemFocused)
++end function
++
++function itemAt(position as object) as dynamic
++    if position = invalid or position.count() <> 2 then return invalid
++    if m.rows.content = invalid then return invalid
++    row = m.rows.content.getChild(position[0])
++    if row = invalid then return invalid
++    return row.getChild(position[1])
++end function
++
++function onKeyEvent(key as string, pressed as boolean) as boolean
++    if key <> "play" or not pressed then return false
++    focused = getItemFocused()
++    if focused = invalid then return false
++    m.top.quickPlayNode = focused
++    return true
++end function
+diff --git a/components/Libraries/CollectionRowsScene.xml b/components/Libraries/CollectionRowsScene.xml
+new file mode 100644
+index 0000000..eb8ded5
+--- /dev/null
++++ b/components/Libraries/CollectionRowsScene.xml
+@@ -0,0 +1,17 @@
++<?xml version="1.0" encoding="utf-8"?>
++<component name="CollectionRowsScene" extends="JFScreen">
++    <children>
++        <RowList id="collectionRows" translation="[100,180]" itemComponentName="GridItemSmall"
++            itemSize="[1720,360]" rowItemSize="[[190,300]]" rowItemSpacing="[[24,0]]"
++            showRowLabel="[true]" itemSpacing="[0,18]" numRows="3" />
++    </children>
++    <interface>
++        <field id="layout" type="node" onChange="showRows" />
++        <field id="selectedItem" type="node" alwaysNotify="true" />
++        <field id="quickPlayNode" type="node" alwaysNotify="true" />
++        <field id="imageDisplayMode" type="string" value="scaleToZoom" />
++        <field id="showItemTitles" type="string" value="always" />
++        <function name="getItemFocused" />
++        <function name="redrawItems" />
++    </interface>
++</component>
+diff --git a/source/ShowScenes.bs b/source/ShowScenes.bs
+index 33d7182..8cebd2c 100644
+--- a/source/ShowScenes.bs
++++ b/source/ShowScenes.bs
+@@ -1,3 +1,5 @@
++import "pkg:/source/api/baserequest.bs"
++import "pkg:/source/api/Items.bs"
+ import "pkg:/source/enums/ImageType.bs"
+ import "pkg:/source/utils/misc.bs"
+ 
+@@ -1154,6 +1156,13 @@ function CreateVisualLibraryScene(libraryItem as object, mediaType as string) as
+     ' validate libraryItem
+     if not isValid(libraryItem) then return invalid
+ 
++    if isStringEqual(libraryItem.LookupCI("type"), "boxset")
++        layout = getJson(APIRequest(Substitute("NestedCollections/{0}/Layout", libraryItem.id)))
++        if type(layout) = "roArray"
++            return createCollectionRowsScene(libraryItem, layout)
++        end if
++    end if
++
+     group = CreateObject("roSGNode", "VisualLibraryScene")
+     group.mediaType = mediaType
+     group.parentItem = libraryItem
+@@ -1162,6 +1171,28 @@ function CreateVisualLibraryScene(libraryItem as object, mediaType as string) as
+     return group
+ end function
+ 
++function createCollectionRowsScene(libraryItem as object, layout as object) as object
++    content = CreateObject("roSGNode", "ContentNode")
++    for each definition in layout
++        row = CreateObject("roSGNode", "ContentNode")
++        title = definition.LookupCI("Title")
++        if not isValid(title) then title = tr(definition.LookupCI("Kind"))
++        row.title = title
++        for each item in definition.LookupCI("Items")
++            node = itemNodeFromDto(item)
++            if isValid(node) then row.appendChild(node)
++        end for
++        if row.getChildCount() > 0 then content.appendChild(row)
++    end for
++
++    group = CreateObject("roSGNode", "CollectionRowsScene")
++    group.overhangTitle = libraryItem.title
++    group.layout = content
++    group.observeFieldScoped("selectedItem", m.port)
++    group.observeField("quickPlayNode", m.port)
++    return group
++end function
++
+ function CreateMusicLibraryView(libraryItem as object) as dynamic
+     ' validate libraryItem
+     if not isValid(libraryItem) then return invalid
+diff --git a/source/api/Items.bs b/source/api/Items.bs
+index 0c61a62..c9ff6bd 100644
+--- a/source/api/Items.bs
++++ b/source/api/Items.bs
+@@ -165,7 +165,10 @@ function ItemMetaData(id as string)
+         userid: m.global.session.user.id,
+         fields: "Chapters,Trickplay"
+     })
+-    data = getJson(resp)
++    return itemNodeFromDto(getJson(resp))
++end function
++
++function itemNodeFromDto(data as dynamic) as dynamic
+     if not isValidAndNotEmpty(data) then return invalid
+ 
+     imgParams = {}

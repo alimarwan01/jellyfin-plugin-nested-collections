@@ -31,6 +31,17 @@
                         </div>
                         <button is="emby-button" class="raised" type="submit">Create group</button>
                     </form>
+                    <section class="nested-layout">
+                        <h2>Collection rows</h2>
+                        <p>These settings apply when you open this collection in a compatible app.</p>
+                        <p class="layout-status" role="status" aria-live="polite"></p>
+                        <fieldset class="layout-controls" disabled>
+                            <div class="layout-rows"></div>
+                            <button is="emby-button" class="raised layout-add" type="button">Add custom row</button>
+                            <button is="emby-button" class="raised layout-save" type="button">Save layout</button>
+                            <button is="emby-button" class="raised layout-reset" type="button">Restore default layout</button>
+                        </fieldset>
+                    </section>
                 </fieldset>
             </div>
         </div>
@@ -46,6 +57,11 @@
                 const status = page.querySelector('.nested-status');
                 let collections = [];
                 let busy = false;
+                let layoutRevision = 0;
+                let layout = [];
+                const layoutControls = page.querySelector('.layout-controls');
+                const layoutRows = page.querySelector('.layout-rows');
+                const layoutStatus = page.querySelector('.layout-status');
 
                 function request(type, path, body, expectsJson) {
                     return ApiClient.ajax({
@@ -121,8 +137,155 @@
                     }
                 }
 
-                page.addEventListener('pageshow', () => run());
-                parent.addEventListener('change', renderChildren);
+                function layoutUrl() {
+                    return '/' + parent.value + '/Layout/Settings';
+                }
+
+                function layoutButton(label, action, disabled = false) {
+                    const button = document.createElement('button', { is: 'emby-button' });
+                    button.type = 'button';
+                    button.className = 'raised';
+                    button.textContent = label;
+                    button.disabled = disabled;
+                    button.addEventListener('click', action);
+                    return button;
+                }
+
+                function move(items, index, offset) {
+                    const target = index + offset;
+                    [items[index], items[target]] = [items[target], items[index]];
+                }
+
+                function renderLayout() {
+                    layoutRows.replaceChildren(...layout.map((row, index) => {
+                        const section = document.createElement('fieldset');
+                        const heading = document.createElement('legend');
+                        heading.textContent = row.Kind === 'Custom' ? 'Custom row' : row.Kind;
+                        section.append(heading,
+                            layoutButton('Move row up', () => { move(layout, index, -1); renderLayout(); }, index === 0),
+                            layoutButton('Move row down', () => { move(layout, index, 1); renderLayout(); }, index === layout.length - 1));
+                        if (row.Kind === 'Custom') {
+                            const title = document.createElement('input');
+                            title.placeholder = 'Row name';
+                            title.setAttribute('aria-label', 'Row name');
+                            title.maxLength = 100;
+                            title.value = row.Title ?? '';
+                            title.addEventListener('input', () => { row.Title = title.value; });
+
+                            const list = document.createElement('ol');
+                            row.ItemIds.forEach((id, position) => {
+                                const entry = document.createElement('li');
+                                const item = document.createElement('span');
+                                item.textContent = 'Loading title… ';
+                                ApiClient.getItem(ApiClient.getCurrentUserId(), id).then(value => {
+                                    item.textContent = formatItem(value) + ' ';
+                                }).catch(() => { item.textContent = 'Unavailable item '; });
+                                entry.append(item,
+                                    layoutButton('Up', () => { move(row.ItemIds, position, -1); renderLayout(); }, position === 0),
+                                    layoutButton('Down', () => { move(row.ItemIds, position, 1); renderLayout(); }, position === row.ItemIds.length - 1),
+                                    layoutButton('Remove', () => { row.ItemIds.splice(position, 1); renderLayout(); }));
+                                list.append(entry);
+                            });
+
+                            const search = document.createElement('input');
+                            search.placeholder = 'Search movies, series, or collections';
+                            search.setAttribute('aria-label', 'Search for items');
+                            const results = document.createElement('ul');
+                            const searchButton = layoutButton('Search', async () => {
+                                if (!search.value.trim()) return;
+                                searchButton.disabled = true;
+                                try {
+                                    const data = await ApiClient.getItems(ApiClient.getCurrentUserId(), {
+                                        SearchTerm: search.value.trim(), IncludeItemTypes: 'Movie,Series,Season,BoxSet',
+                                        Recursive: true, Limit: 30
+                                    });
+                                    renderLayoutResults(row, results, data.Items);
+                                } catch {
+                                    results.textContent = 'Search failed.';
+                                } finally {
+                                    searchButton.disabled = false;
+                                }
+                            });
+                            section.append(title, list, search, searchButton, results,
+                                layoutButton('Remove row', () => { layout.splice(index, 1); renderLayout(); }));
+                        }
+                        return section;
+                    }));
+                }
+
+                function formatItem(item) {
+                    if (item.Type === 'Season' && item.SeriesName) {
+                        return item.SeriesName + ' · ' + item.Name;
+                    }
+                    return item.Name + (item.ProductionYear ? ' (' + item.ProductionYear + ')' : '');
+                }
+
+                function renderLayoutResults(row, results, items) {
+                    results.replaceChildren(...items.map(item => {
+                        const entry = document.createElement('li');
+                        entry.append(layoutButton('Add ' + formatItem(item), () => {
+                            row.ItemIds.push(item.Id);
+                            renderLayout();
+                        }, row.ItemIds.includes(item.Id)));
+                        if (item.Type === 'Series') {
+                            entry.append(layoutButton('Show seasons', async () => {
+                                try {
+                                    const data = await ApiClient.getItems(ApiClient.getCurrentUserId(), {
+                                        ParentId: item.Id, IncludeItemTypes: 'Season', SortBy: 'IndexNumber'
+                                    });
+                                    renderLayoutResults(row, results, data.Items);
+                                } catch {
+                                    results.textContent = 'Could not load seasons.';
+                                }
+                            }));
+                        }
+                        return entry;
+                    }));
+                    if (items.length === 0) results.textContent = 'No matching items.';
+                }
+
+                async function loadLayout() {
+                    const revision = ++layoutRevision;
+                    layoutControls.disabled = true;
+                    layoutRows.replaceChildren();
+                    layoutStatus.textContent = '';
+                    if (!parent.value) return;
+                    try {
+                        const rows = await request('GET', layoutUrl(), null, true);
+                        if (revision !== layoutRevision) return;
+                        layout = rows;
+                        renderLayout();
+                        layoutControls.disabled = false;
+                    } catch {
+                        if (revision === layoutRevision) layoutStatus.textContent = 'Could not load this collection layout.';
+                    }
+                }
+
+                async function writeLayout(method) {
+                    const revision = layoutRevision;
+                    layoutControls.disabled = true;
+                    parent.disabled = true;
+                    try {
+                        await request(method, layoutUrl(), method === 'PUT' ? layout : null);
+                        if (method === 'DELETE') await loadLayout();
+                        layoutStatus.textContent = method === 'PUT' ? 'Layout saved.' : 'Default layout restored.';
+                    } catch (response) {
+                        const detail = typeof response.text === 'function' ? await response.text().catch(() => '') : '';
+                        layoutStatus.textContent = detail || 'Could not save this layout.';
+                    } finally {
+                        parent.disabled = false;
+                        if (revision === layoutRevision) layoutControls.disabled = false;
+                    }
+                }
+
+                page.querySelector('.layout-add').addEventListener('click', () => {
+                    layout.push({ Kind: 'Custom', Title: '', ItemIds: [] });
+                    renderLayout();
+                });
+                page.querySelector('.layout-save').addEventListener('click', () => writeLayout('PUT'));
+                page.querySelector('.layout-reset').addEventListener('click', () => writeLayout('DELETE'));
+                page.addEventListener('pageshow', async () => { await run(); await loadLayout(); });
+                parent.addEventListener('change', () => { renderChildren(); void loadLayout(); });
                 page.querySelector('.nested-link').addEventListener('submit', event => {
                     event.preventDefault();
                     const parentId = parent.value;

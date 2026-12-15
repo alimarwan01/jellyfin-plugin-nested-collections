@@ -11,13 +11,13 @@ Compatible clients fetch the saved layout when the collection opens. Restoring t
 | Jellyfin Server 12.2 | Install the Nested Collections 1.1.0 ZIP into the Jellyfin server's plugin directory in place of the earlier version. The install paths match the original plugin. Restart Jellyfin after replacing the plugin. |
 | Jellyfin Web 12.2 | Use the custom Web archive as the server's web client directory. The archive expands to a `dist` directory. Configure Jellyfin to serve that directory, or mount it over the image's web directory. Keep the Web and Server versions matched. |
 | LG webOS and other apps that load the server's Web frontend | Connect to a server serving the custom Web frontend. LG webOS is a wrapper for the hosted Web client. Individual devices and apps need a playback and remote-control check. |
-| Roku | Use the developer-mode ZIP and the upstream [Roku sideloading guide](https://github.com/jellyfin/jellyfin-roku/blob/master/docs/DEVGUIDE.md). The ZIP compiled here. A physical Roku was unavailable for testing. |
+| Roku | Use the developer-mode ZIP and the upstream [Roku sideloading guide](https://github.com/jellyfin/jellyfin-roku/blob/master/docs/DEVGUIDE.md). The ZIP compiles, but it has not been tested on a physical Roku. |
 | Android TV and Fire TV | Sideload the signed preview APK. It appears as **Jellyfin Debug** and can be installed alongside the store app. It is built from the v0.20.2 source and includes 32-bit and 64-bit ARM binaries. |
 | Swiftfin for iPhone, iPad, and Apple TV | The shared source patch is included. Building, signing, and testing require a Mac with Xcode. |
 | Samsung Tizen | The prepared application directory includes the custom Web frontend. Packaging for a TV requires an appropriate Tizen certificate profile and device setup. Follow the upstream [Tizen build instructions](https://github.com/jellyfin/jellyfin-tizen#build-wgt). |
 | Other clients | Native Kodi add-ons and other independent clients need their own support. Stock apps with bundled Web assets need packages built with the modified Web assets. |
 
-These are preview builds. They have no app store or server plugin update feed. Updating the saved layout and updating the installed app are independent operations. Your live Jellyfin installation has not been changed.
+These are preview builds. They have no app store or server plugin update feed. Updating the saved layout and updating the installed app are independent operations.
 
 ## Android TV preview
 
